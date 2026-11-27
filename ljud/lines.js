@@ -1,0 +1,20 @@
+window.__ROST = {
+ "Balansvågen!": "balansvagen-01",
+ "Lägg lagom mycket i skålen.": "balansvagen-02",
+ "Väg lika mycket som Kotten!": "balansvagen-03",
+ "Vilken skål väger mest?": "balansvagen-04",
+ "Oj, nu blev det för tungt. Ta bort något!": "balansvagen-05",
+ "Nu väger det lika! Bra jobbat!": "balansvagen-06",
+ "Du gissade rätt!": "balansvagen-07",
+ "Tänk så det kan vara!": "balansvagen-08",
+ "Den vänstra skålen vägde mest!": "balansvagen-09",
+ "Den högra skålen vägde mest!": "balansvagen-10",
+ "Sex stjärnor! Bra jobbat!": "balansvagen-11",
+ "Lek fritt med vågen!": "balansvagen-12",
+ "Den skålen har redan.": "balansvagen-13",
+ "sten": "balansvagen-14",
+ "äpple": "balansvagen-15",
+ "pinne": "balansvagen-16",
+ "bär": "balansvagen-17",
+ "kotte": "balansvagen-18"
+};

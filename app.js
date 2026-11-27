@@ -1,0 +1,979 @@
+/* Balansvågen — väg lika mycket!
+   En trävåg hänger i grenen. Kotten har lagt saker i sin skål; barnet lägger
+   saker i den andra tills vågen står rakt. Vågen själv är kvittot: den tippar,
+   barnet provar igen, tar bort och lägger till. Var tredje omgång är en
+   gissningsomgång: båda skålarna är fyllda och vågen står låst tills barnet
+   tryckt på den skål det tror väger mest — då släpper låset och vågen svarar.
+   Tränar: tung/lätt som relation, mängd kontra vikt, jämvikt, omvändbar handling.
+   Lgr22: matematik (mäta och jämföra) och språk (tung, lätt, väger).
+   Ingen förlust, ingen tidspress, ingen text att läsa — bilden och rösten bär. */
+'use strict';
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+const COL = {
+  ink: '#3f3a34', dim: '#7d766c', cream: '#fffaf3', paper: '#fffdf7',
+  sky1: '#cfe9f2', sky2: '#eef6e2', grass: '#a8cf8e', grassD: '#8bbb74',
+  trunk: '#9a7038', trunkD: '#75532a', wood: '#d8a866', woodD: '#a87b3f', woodL: '#f0d5aa',
+  mint: '#7bcbb6', mintD: '#4fae94', coral: '#ef8064', coralD: '#c9553f',
+  star: '#f7c948', starD: '#dfa616',
+  bowl: '#c08a4e', bowlD: '#8a5327', bowlL: '#e6b57c', bowlIn: '#6f4322',
+  stone: '#9aa3aa', stoneD: '#6f7981', stoneL: '#cfd6db',
+  apple: '#e2604f', appleD: '#b8422f', leaf: '#6fb35c', leafD: '#4f8f43',
+  berry: '#5a6bb5', berryD: '#3f4d8c',
+  pine: '#a06a37', pineD: '#6d4520', pineL: '#c8935a'
+};
+
+/* ---------------- sakerna och deras vikt ---------------- */
+const SAKER = {
+  sten: { namn: 'Sten', vikt: 3 },
+  apple: { namn: 'Äpple', vikt: 2 },
+  pinne: { namn: 'Pinne', vikt: 1 },
+  bar: { namn: 'Bär', vikt: 1 },
+  kotte: { namn: 'Kotte', vikt: 2 }
+};
+const SORTER = ['sten', 'apple', 'pinne', 'bar', 'kotte'];
+
+const ROST = {
+  intro: 'Balansvågen!',
+  hjalp: 'Lägg lagom mycket i skålen.',
+  balansFraga: 'Väg lika mycket som Kotten!',
+  gissaFraga: 'Vilken skål väger mest?',
+  tungt: 'Oj, nu blev det för tungt. Ta bort något!',
+  jamn: 'Nu väger det lika! Bra jobbat!',
+  ratt: 'Du gissade rätt!',
+  tank: 'Tänk så det kan vara!',
+  vansterMest: 'Den vänstra skålen vägde mest!',
+  hogerMest: 'Den högra skålen vägde mest!',
+  fest: 'Sex stjärnor! Bra jobbat!',
+  fri: 'Lek fritt med vågen!',
+  last: 'Den skålen har redan.'
+};
+
+const MODES = ['balans', 'balans', 'gissa', 'balans', 'gissa', 'balans'];
+const ANTAL_RUNDOR = MODES.length;
+
+/* ---------------- tillstånd ---------------- */
+let W = 0, H = 0, DPR = 1;
+const L = {};
+const G = {
+  screen: 'intro', runda: 0, mode: 'balans',
+  vanster: [], hoger: [], tray: [],
+  ang: 0, stjarnor: 0, klar: false, jamnT: 0,
+  gissat: null, gissRatt: null, over: 0, hint: false,
+  wrongT: 0, till: 0, tungSagd: -9, fragaT: -9,
+  hits: [], conf: [], drag: null, t: 0, pulse: 0
+};
+window.__errs = [];
+
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function shuffle(a) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function vikt(arr) { let s = 0; for (let i = 0; i < arr.length; i++) s += SAKER[arr[i]].vikt; return s; }
+
+/* ---------------- canvas och layout ---------------- */
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+  W = Math.max(300, window.innerWidth || 300);
+  H = Math.max(300, window.innerHeight || 300);
+  cv.width = Math.round(W * DPR);
+  cv.height = Math.round(H * DPR);
+  cv.style.width = W + 'px';
+  cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  layout();
+}
+
+function layout() {
+  L.portrait = H >= W;
+  L.branchY = H * 0.115;
+  L.signY = H * (L.portrait ? 0.215 : 0.225);
+
+  L.px = W / 2;
+  L.py = H * (L.portrait ? 0.42 : 0.40);
+  L.half = clamp(Math.min(W * 0.36, H * 0.25), 78, 300);
+  L.str = clamp(H * 0.072, 28, 92);
+  L.bowlW = clamp(L.half * 0.62, 62, 188);
+  L.bowlH = L.bowlW * 0.38;
+
+  // spelkorten längst ner
+  const n = Math.max(1, G.tray.length);
+  L.gap = Math.min(12, W * 0.020);
+  L.cardW = clamp(Math.min((W * 0.95 - (n - 1) * L.gap) / n, 150), 50, 150);
+  L.cardH = clamp(Math.min(L.cardW * 0.96, H * 0.20), 54, 118);
+  L.cardY = H - L.cardH - Math.max(8, H * 0.016);
+  L.cardX = (i) => W / 2 + (i - (n - 1) / 2) * (L.cardW + L.gap);
+  L.labelFs = clamp(L.cardW * 0.118, 9, 15);
+
+  // Kotten
+  L.kSize = clamp(Math.min(W, H) * 0.135, 58, 122);
+  L.kFeet = (G.screen === 'spel' || G.screen === 'fest') ? L.cardY - 2 : H * 0.95;
+
+  L.starR = clamp(Math.min(W, H) * 0.019, 7, 15);
+  L.signFs = clamp(W * 0.026, 11, 20);
+}
+
+/* ---------------- små hjälpare ---------------- */
+function rr(x, y, w, h, r) {
+  r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function el(x, y, rx, ry, fill) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, Math.max(0.4, rx), Math.max(0.4, ry), 0, 0, Math.PI * 2);
+  ctx.fillStyle = fill; ctx.fill();
+}
+function tri(a, b, c, fill) {
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]);
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+}
+function setFont(fs) { ctx.font = 'bold ' + fs.toFixed(1) + 'px ui-rounded, "Trebuchet MS", system-ui, sans-serif'; }
+function mw(str, fs) { setFont(fs); return ctx.measureText(str).width; }
+function text(str, x, y, fs, col, align) {
+  setFont(fs);
+  ctx.textAlign = align || 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = col || COL.ink;
+  ctx.fillText(str, x, y);
+}
+function fitFont(str, fs, maxW, min) {
+  let f = fs;
+  while (mw(str, f) > maxW && f > min) f -= 0.5;
+  return f;
+}
+function starPath(x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const rad = i % 2 ? r * 0.45 : r;
+    const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/* ---------------- ljud ---------------- */
+let actx = null;
+function audio() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; } }
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+  return actx;
+}
+function tone(freq, dur, type, vol, delay, slideTo) {
+  const a = actx; if (!a) return;
+  const t0 = a.currentTime + (delay || 0);
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type || 'sine';
+  o.frequency.setValueAtTime(freq, t0);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol || 0.05, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(a.destination);
+  o.start(t0); o.stop(t0 + dur + 0.03);
+}
+const SND = {
+  knapp: () => tone(520, 0.06, 'sine', 0.026),
+  lyft: () => tone(620, 0.07, 'triangle', 0.03),
+  lagg: () => { tone(430, 0.09, 'triangle', 0.035); tone(300, 0.13, 'sine', 0.03, 0.08, 250); },
+  plock: () => { tone(560, 0.07, 'triangle', 0.028); tone(760, 0.06, 'triangle', 0.02, 0.06); },
+  over: () => { tone(220, 0.16, 'sine', 0.04, 0, 170); tone(180, 0.14, 'sine', 0.028, 0.13, 150); },
+  jamn: () => { [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.26, 'triangle', 0.045, i * 0.10)); },
+  giss: () => { tone(700, 0.10, 'sine', 0.03); },
+  win: () => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.3, 'triangle', 0.05, i * 0.1)); }
+};
+
+/* ---------------- röst ---------------- */
+
+function speak(str, now) {
+  /* rösten är en inspelad mp3-fil (Shipholm TTS) – saknas den är appen tyst */
+  if (!str) return;
+  if (window.__rost && window.__rost(str)) return;
+}
+
+/* ---------------- bakgrund ---------------- */
+function drawBakgrund() {
+  const g = ctx.createLinearGradient(0, 0, 0, H * 0.7);
+  g.addColorStop(0, COL.sky1); g.addColorStop(1, COL.sky2);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  // mjuka moln
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  [[0.22, 0.075, 0.075], [0.72, 0.055, 0.055], [0.52, 0.145, 0.045]].forEach(([fx, fy, fr]) => {
+    const cx = W * fx, cy = H * fy, r = Math.min(W, H) * fr;
+    el(cx, cy, r * 1.5, r * 0.62, 'rgba(255,255,255,.55)');
+    el(cx - r * 0.5, cy + r * 0.14, r * 0.7, r * 0.48, 'rgba(255,255,255,.55)');
+    el(cx + r * 0.6, cy + r * 0.16, r * 0.62, r * 0.44, 'rgba(255,255,255,.55)');
+  });
+  ctx.fillStyle = 'rgba(0,0,0,0)';
+
+  // kullar
+  ctx.fillStyle = '#b9d9a3';
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.62);
+  ctx.quadraticCurveTo(W * 0.30, H * 0.55, W * 0.58, H * 0.63);
+  ctx.quadraticCurveTo(W * 0.82, H * 0.69, W, H * 0.61);
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = COL.grass;
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.72);
+  ctx.quadraticCurveTo(W * 0.36, H * 0.66, W * 0.68, H * 0.73);
+  ctx.quadraticCurveTo(W * 0.88, H * 0.77, W, H * 0.72);
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+
+  ctx.strokeStyle = COL.grassD; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  for (let i = 0; i < 16; i++) {
+    const x = (i * 91.7 + 23) % W, y = H * (0.76 + 0.18 * ((i * 37) % 10) / 10);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 3, y - 8, x + 7, y - 13);
+    ctx.stroke();
+  }
+
+  drawGren();
+}
+
+function drawGren() {
+  const y = L.branchY;
+  // bladverk ovanför grenen
+  for (let i = 0; i < 9; i++) {
+    const x = W * (0.04 + i * 0.115);
+    const r = Math.min(W, H) * (0.052 + 0.012 * ((i * 7) % 3));
+    el(x, y - r * 0.55, r * 1.25, r * 0.85, i % 2 ? '#8fc27a' : '#a3d18c');
+  }
+  // grenen
+  ctx.strokeStyle = COL.trunkD; ctx.lineWidth = Math.max(9, H * 0.019); ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-10, y + 6);
+  ctx.quadraticCurveTo(W * 0.5, y - 8, W + 10, y + 4);
+  ctx.stroke();
+  ctx.strokeStyle = COL.trunk; ctx.lineWidth = Math.max(5, H * 0.011);
+  ctx.beginPath();
+  ctx.moveTo(-10, y + 1);
+  ctx.quadraticCurveTo(W * 0.5, y - 13, W + 10, y - 1);
+  ctx.stroke();
+}
+
+/* ---------------- vågen ---------------- */
+function beamEnds() {
+  const c = Math.cos(G.ang), s = Math.sin(G.ang);
+  return {
+    lx: L.px - c * L.half, ly: L.py + s * L.half,
+    rx: L.px + c * L.half, ry: L.py - s * L.half
+  };
+}
+
+function panGeom(side) {
+  const e = beamEnds();
+  const ex = side === 'v' ? e.lx : e.rx;
+  const ey = side === 'v' ? e.ly : e.ry;
+  return { ex: ex, ey: ey, cx: ex, rimY: ey + L.str, w: L.bowlW, h: L.bowlH };
+}
+
+function drawVag() {
+  // rep från grenen ner till vågens öra
+  ctx.strokeStyle = '#8a6b45'; ctx.lineWidth = Math.max(2, H * 0.004);
+  ctx.beginPath(); ctx.moveTo(L.px, L.branchY + 2); ctx.lineTo(L.px, L.py - 10); ctx.stroke();
+
+  // öra / fäste
+  el(L.px, L.py - 4, Math.max(4, L.half * 0.045), Math.max(4, L.half * 0.045), COL.woodD);
+
+  // bommen
+  ctx.save();
+  ctx.translate(L.px, L.py);
+  ctx.rotate(G.ang);
+  ctx.shadowColor = 'rgba(70,50,30,.22)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 4;
+  const bh = Math.max(9, L.half * 0.075);
+  rr(-L.half - bh * 0.6, -bh / 2, (L.half + bh * 0.6) * 2, bh, bh / 2);
+  const bg = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2);
+  bg.addColorStop(0, COL.woodL); bg.addColorStop(0.55, COL.wood); bg.addColorStop(1, COL.woodD);
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.restore();
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+  // bult i mitten
+  el(L.px, L.py, Math.max(4, bh * 0.34), Math.max(4, bh * 0.34), '#6d5540');
+
+  drawPan('v');
+  drawPan('h');
+
+  // låset på gissningsomgången: vågen står stilla tills barnet har gissat
+  if (G.screen === 'spel' && G.mode === 'gissa' && !G.gissat) {
+    const bw = Math.max(10, L.half * 0.07);
+    ctx.save();
+    ctx.translate(L.px + L.half * 0.18, L.py - Math.sin(0) * 0 - bw * 0.1);
+    ctx.rotate(G.ang);
+    rr(-bw * 0.5, -bw * 0.75, bw, bw * 1.5, bw * 0.3);
+    ctx.fillStyle = COL.coral; ctx.fill();
+    ctx.strokeStyle = COL.coralD; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawPan(side) {
+  const p = panGeom(side);
+  const arr = side === 'v' ? G.vanster : G.hoger;
+
+  // hängena
+  ctx.strokeStyle = '#8a6b45'; ctx.lineWidth = Math.max(2, p.w * 0.014);
+  ctx.beginPath();
+  ctx.moveTo(p.ex, p.ey);
+  ctx.lineTo(p.cx - p.w * 0.40, p.rimY);
+  ctx.moveTo(p.ex, p.ey);
+  ctx.lineTo(p.cx + p.w * 0.40, p.rimY);
+  ctx.stroke();
+  el(p.ex, p.ey, Math.max(3, p.w * 0.045), Math.max(3, p.w * 0.045), COL.woodD);
+
+  // skålens kropp
+  const topW = p.w / 2, botW = p.w * 0.32;
+  const skaka = (G.wrongT > 0 && side === 'h' && G.screen === 'spel') ? Math.sin(G.t * 42) * 3.2 : 0;
+  ctx.save();
+  ctx.translate(skaka, 0);
+  ctx.beginPath();
+  ctx.moveTo(p.cx - topW, p.rimY);
+  ctx.lineTo(p.cx + topW, p.rimY);
+  ctx.lineTo(p.cx + botW, p.rimY + p.h * 0.92);
+  ctx.quadraticCurveTo(p.cx, p.rimY + p.h * 1.16, p.cx - botW, p.rimY + p.h * 0.92);
+  ctx.closePath();
+  const bg = ctx.createLinearGradient(p.cx - topW, 0, p.cx + topW, 0);
+  bg.addColorStop(0, COL.bowlD); bg.addColorStop(0.35, COL.bowl); bg.addColorStop(0.66, COL.bowlL); bg.addColorStop(1, COL.bowlD);
+  ctx.fillStyle = bg; ctx.fill();
+
+  // insidan
+  ctx.beginPath();
+  ctx.ellipse(p.cx, p.rimY, topW * 0.96, p.h * 0.24, 0, 0, Math.PI * 2);
+  ctx.fillStyle = COL.bowlIn; ctx.fill();
+
+  // sakerna
+  const n = arr.length;
+  const cols = n <= 3 ? 3 : 4;
+  const sz = p.w * (n <= 3 ? 0.30 : n <= 8 ? 0.235 : 0.185);
+  for (let i = 0; i < n; i++) {
+    const rad = Math.floor(i / cols), col = i % cols;
+    const inRow = Math.min(cols, n - rad * cols);
+    const x = p.cx + (col - (inRow - 1) / 2) * sz * 0.96;
+    const y = p.rimY + p.h * 0.10 - rad * sz * 0.74;
+    drawSak(arr[i], x, y, sz * 0.94);
+    if (G.screen === 'fest' || (G.screen === 'spel' && side === 'h' && G.mode === 'balans')) {
+      G.hits.push({
+        kind: 'sak', id: 's' + side + i, side: side, idx: i,
+        x: x - sz * 0.5, y: y - sz * 0.55, w: sz, h: sz * 1.1, cx: x, cy: y
+      });
+    }
+  }
+
+  // framkanten (skär sakernas nederkant → de ligger i skålen)
+  ctx.beginPath();
+  ctx.ellipse(p.cx, p.rimY, topW, p.h * 0.26, 0, 0, Math.PI);
+  ctx.lineTo(p.cx - topW, p.rimY);
+  ctx.closePath();
+  const rg = ctx.createLinearGradient(0, p.rimY, 0, p.rimY + p.h * 0.3);
+  rg.addColorStop(0, COL.bowlL); rg.addColorStop(1, COL.bowl);
+  ctx.fillStyle = rg; ctx.fill();
+  ctx.strokeStyle = 'rgba(90,60,30,.55)'; ctx.lineWidth = Math.max(1.4, p.w * 0.012);
+  ctx.beginPath();
+  ctx.ellipse(p.cx, p.rimY, topW, p.h * 0.26, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // gissningsomgång: skålarna är tryckytor och pulserar
+  if (G.screen === 'spel' && G.mode === 'gissa' && !G.gissat) {
+    const pul = 0.5 + 0.5 * Math.sin(G.t * 4.2);
+    ctx.save();
+    ctx.setLineDash([7, 6]);
+    ctx.strokeStyle = 'rgba(79,174,148,' + (0.45 + 0.4 * pul).toFixed(2) + ')';
+    ctx.lineWidth = 2 + 2 * pul;
+    ctx.beginPath();
+    ctx.arc(p.cx, p.rimY + p.h * 0.35, p.w * 0.72 + 4 * pul, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    G.hits.push({
+      kind: 'skal', id: 'skal' + side, side: side,
+      x: p.cx - p.w * 0.72, y: p.rimY - p.h * 0.5, w: p.w * 1.44, h: p.h * 2.2,
+      cx: p.cx, cy: p.rimY + p.h * 0.3
+    });
+  }
+}
+
+/* ---------------- sakerna ---------------- */
+function drawSak(kind, x, y, s, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (rot) ctx.rotate(rot);
+  const u = s / 100;
+
+  if (kind === 'sten') {
+    const pts = [[-40, 22], [-46, -6], [-28, -32], [-2, -40], [22, -30], [40, -6], [34, 22], [6, 34], [-22, 32]];
+    ctx.beginPath();
+    pts.forEach((p, i) => i ? ctx.lineTo(p[0] * u, p[1] * u) : ctx.moveTo(p[0] * u, p[1] * u));
+    ctx.closePath();
+    ctx.fillStyle = COL.stone; ctx.fill();
+    ctx.strokeStyle = COL.stoneD; ctx.lineWidth = 3 * u; ctx.stroke();
+    el(-9 * u, -13 * u, 15 * u, 10 * u, 'rgba(255,255,255,.38)');
+  } else if (kind === 'apple') {
+    ctx.strokeStyle = COL.trunkD; ctx.lineWidth = 7 * u; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, -26 * u); ctx.lineTo(3 * u, -42 * u); ctx.stroke();
+    ctx.save(); ctx.translate(3 * u, -40 * u); ctx.rotate(-0.45);
+    el(17 * u, 0, 19 * u, 9 * u, COL.leaf);
+    ctx.restore();
+    el(0, 4 * u, 37 * u, 35 * u, COL.apple);
+    el(-11 * u, -6 * u, 11 * u, 8 * u, 'rgba(255,255,255,.45)');
+    el(14 * u, 20 * u, 10 * u, 6 * u, 'rgba(184,66,47,.45)');
+  } else if (kind === 'pinne') {
+    ctx.save(); ctx.rotate(-0.40);
+    rr(-40 * u, -10 * u, 80 * u, 20 * u, 10 * u);
+    ctx.fillStyle = COL.wood; ctx.fill();
+    ctx.strokeStyle = COL.woodD; ctx.lineWidth = 3.4 * u; ctx.stroke();
+    el(28 * u, 0, 9 * u, 9 * u, COL.woodL);
+    ctx.strokeStyle = COL.woodD; ctx.lineWidth = 4 * u;
+    ctx.beginPath(); ctx.moveTo(-14 * u, -8 * u); ctx.lineTo(-22 * u, -20 * u); ctx.stroke();
+    ctx.restore();
+  } else if (kind === 'bar') {
+    el(0, 6 * u, 30 * u, 28 * u, COL.berry);
+    el(-9 * u, -2 * u, 9 * u, 7 * u, 'rgba(255,255,255,.32)');
+    ctx.fillStyle = COL.berryD;
+    starPath(0, -20 * u, 10 * u); ctx.fill();
+  } else {
+    // kotte
+    el(0, 6 * u, 26 * u, 34 * u, COL.pine);
+    ctx.strokeStyle = COL.pineD; ctx.lineWidth = 2.6 * u; ctx.lineCap = 'round';
+    for (let r = 0; r < 5; r++) {
+      const yy = -20 * u + r * 13 * u, k = 1 - r * 0.13;
+      for (let c = -1; c <= 1; c++) {
+        ctx.beginPath();
+        ctx.arc(c * 13 * u * k, yy, 9 * u * k, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = COL.pineL; ctx.lineWidth = 2.4 * u;
+    ctx.beginPath(); ctx.arc(0, -26 * u, 7 * u, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* ---------------- skylten ---------------- */
+function drawSkylt(str, stor) {
+  const fs = L.signFs * (stor ? 1.75 : 1);
+  const w = Math.max(120, mw(str, fs) + fs * 2.2);
+  const h = fs * 2.05;
+  const x = W / 2 - w / 2, y = L.signY - h / 2;
+
+  ctx.strokeStyle = '#8a6b45'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - w * 0.36, L.branchY + 4); ctx.lineTo(W / 2 - w * 0.36, y);
+  ctx.moveTo(W / 2 + w * 0.36, L.branchY + 4); ctx.lineTo(W / 2 + w * 0.36, y);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(60,50,40,.18)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+  rr(x, y, w, h, h * 0.32);
+  ctx.fillStyle = COL.paper; ctx.fill();
+  ctx.restore();
+  rr(x + 1.6, y + 1.6, w - 3.2, h - 3.2, h * 0.31);
+  ctx.strokeStyle = 'rgba(150,120,85,.55)'; ctx.lineWidth = 2.4; ctx.stroke();
+
+  text(str, W / 2, y + h * 0.52, fs, COL.ink);
+  return { w: w, h: h };
+}
+
+/* ---------------- kortleken ---------------- */
+function drawKort() {
+  G.tray.forEach((k, i) => {
+    const x = L.cardX(i) - L.cardW / 2, y = L.cardY;
+    const w = L.cardW, h = L.cardH;
+    const dras = G.drag && G.drag.i === i;
+    const lyft = dras ? 4 : 0;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(60,50,40,.20)';
+    ctx.shadowBlur = dras ? 16 : 6;
+    ctx.shadowOffsetY = dras ? 8 : 3;
+    rr(x, y - lyft, w, h, Math.min(16, w * 0.12));
+    ctx.fillStyle = COL.paper; ctx.fill();
+    ctx.restore();
+
+    rr(x + 1.5, y + 1.5 - lyft, w - 3, h - 3, Math.min(16, w * 0.12));
+    ctx.lineWidth = 2.2; ctx.strokeStyle = 'rgba(120,105,85,.45)'; ctx.stroke();
+
+    if (G.hint && SAKER[k].vikt === 1) {
+      const p = 0.5 + 0.5 * Math.sin(G.t * 5.2);
+      rr(x - 4 - p * 5, y - 4 - p * 5 - lyft, w + 8 + p * 10, h + 8 + p * 10, 20);
+      ctx.strokeStyle = 'rgba(247,201,72,' + (0.35 + 0.5 * p).toFixed(2) + ')';
+      ctx.lineWidth = 3 + p * 3; ctx.stroke();
+    }
+
+    const ikS = Math.min(w * 0.56, h * 0.50);
+    drawSak(k, x + w / 2, y + h * 0.36 - lyft, ikS);
+    const fs = fitFont(SAKER[k].namn, L.labelFs, w - 10, 9);
+    text(SAKER[k].namn, x + w / 2, y + h * 0.70 - lyft, fs, COL.ink);
+
+    // vikten som prickar
+    const n = SAKER[k].vikt;
+    const pr = clamp(w * 0.035, 2.2, 5);
+    const gap = pr * 3;
+    for (let j = 0; j < n; j++) {
+      el(x + w / 2 + (j - (n - 1) / 2) * gap, y + h * 0.855 - lyft, pr, pr, '#b08956');
+    }
+
+    if (!dras) G.hits.push({ kind: 'kort', id: 'kort' + i, i: i, x: x, y: y - 6, w: w, h: h + 6, cx: x + w / 2, cy: y + h / 2 });
+  });
+
+  // kortet som dras följer fingret
+  if (G.drag) {
+    const k = G.tray[G.drag.i];
+    const sz = Math.min(L.cardW, 110);
+    if (k) {
+      ctx.save();
+      ctx.globalAlpha = 0.95;
+      drawSak(k, G.drag.x, G.drag.y, sz * 0.9);
+      ctx.restore();
+    }
+  }
+}
+
+/* ---------------- stjärnorna ---------------- */
+function drawStjarnor() {
+  const r = L.starR, y = H * 0.048;
+  const gap = r * 2.7;
+  for (let i = 0; i < ANTAL_RUNDOR; i++) {
+    const x = W - 14 - r - (ANTAL_RUNDOR - 1 - i) * gap;
+    const tagen = i < G.stjarnor;
+    const pop = (tagen && i === G.stjarnor - 1) ? 1 + 0.18 * Math.max(0, Math.sin(G.t * 5)) : 1;
+    starPath(x, y, r * pop);
+    if (tagen) { ctx.fillStyle = COL.star; ctx.fill(); ctx.strokeStyle = COL.starD; ctx.lineWidth = 1.4; ctx.stroke(); }
+    else { ctx.strokeStyle = 'rgba(120,110,95,.45)'; ctx.lineWidth = 1.6; ctx.stroke(); }
+  }
+}
+
+/* ---------------- Kotten ---------------- */
+function drawKotten(x, feet, size, wave) {
+  if (!window.KOTTEN) return;
+  ctx.save();
+  el(x, feet - size * 0.02, size * 0.26, size * 0.055, 'rgba(60,80,50,.20)');
+  KOTTEN.drawAtFeet(ctx, x, feet, size, { wave: !!wave });
+  ctx.restore();
+}
+
+function drawVidare(cx, cy, r, typ, tint) {
+  const p = 1 + 0.035 * Math.sin(G.t * 6.2);
+  el(cx, cy + r * 0.10, r * 1.02, r * 0.98, 'rgba(60,80,50,.16)');
+  el(cx, cy, r * p, r * p, tint || COL.mint);
+  el(cx, cy, r * p * 0.88, r * p * 0.88, 'rgba(255,255,255,.22)');
+  if (typ === 'play') {
+    tri([cx - r * 0.24, cy - r * 0.36], [cx - r * 0.24, cy + r * 0.36], [cx + r * 0.40, cy], '#fffaf3');
+  } else {
+    ctx.strokeStyle = '#fffaf3'; ctx.lineWidth = r * 0.16; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.40, -0.5, Math.PI * 1.55); ctx.stroke();
+    const a = Math.PI * 1.55, px = cx + Math.cos(a) * r * 0.40, py = cy + Math.sin(a) * r * 0.40;
+    const tx = -Math.sin(a), ty = Math.cos(a);
+    const nx = -ty, ny = tx;
+    tri([px + tx * r * 0.20, py + ty * r * 0.20],
+      [px - tx * r * 0.04 + nx * r * 0.16, py - ty * r * 0.04 + ny * r * 0.16],
+      [px - tx * r * 0.04 - nx * r * 0.16, py - ty * r * 0.04 - ny * r * 0.16], '#fffaf3');
+  }
+  return { kind: 'knapp', id: typ === 'play' ? 'start' : 'igen', x: cx - r * p - 10, y: cy - r * p - 10, w: (r * p + 10) * 2, h: (r * p + 10) * 2, cx: cx, cy: cy };
+}
+
+/* ---------------- skärmar ---------------- */
+function drawSpel() {
+  drawVag();
+  drawSkylt(G.mode === 'gissa' ? ROST.gissaFraga : ROST.balansFraga, false);
+  drawKort();
+  drawStjarnor();
+  drawKotten(W / 2, L.kFeet, L.kSize, G.klar || G.jamnT > 0);
+
+  if (G.wrongT > 0) {
+    const a = Math.min(1, G.wrongT * 2);
+    ctx.globalAlpha = a;
+    const fs = clamp(W * 0.026, 11, 18);
+    const tw = mw('För tungt!', fs) + 30;
+    const py = L.py + L.half * 0.34;
+    rr(W / 2 - tw / 2, py - fs, tw, fs * 2.0, fs);
+    ctx.fillStyle = 'rgba(255,250,243,.95)'; ctx.fill();
+    text('För tungt!', W / 2, py, fs, COL.coralD);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawIntro() {
+  drawVag();
+  drawSkylt(ROST.intro, true);
+  drawKotten(W / 2, L.kFeet, L.kSize, true);
+
+  const by = H * (L.portrait ? 0.66 : 0.645);
+  const r = clamp(Math.min(W, H) * 0.088, 30, 74);
+  G.hits.push(drawVidare(W / 2, by, r, 'play', COL.mint));
+  text(ROST.hjalp, W / 2, by + r + Math.min(26, H * 0.035), clamp(W * 0.024, 10, 17), COL.dim);
+}
+
+function drawFest() {
+  drawVag();
+  drawSkylt(ROST.fest, false);
+  drawKort();
+  drawStjarnor();
+  drawKotten(W / 2, L.kFeet, L.kSize, true);
+  text(ROST.fri, W / 2, L.signY + L.signFs * 1.55, clamp(W * 0.023, 10, 16), COL.dim);
+
+  // "igen" uppe till vänster, ur vägen för skålar, kort och Kotten
+  const br = clamp(Math.min(W, H) * 0.062, 24, 50);
+  G.hits.push(drawVidare(16 + br * 1.12, H * 0.05, br, 'igen', COL.coral));
+}
+
+/* ---------------- spelregler ---------------- */
+function viktTillSak(v) {
+  if (v >= 3) return 'sten';
+  if (v === 2) return Math.random() < 0.55 ? 'apple' : 'kotte';
+  return Math.random() < 0.5 ? 'pinne' : 'bar';
+}
+function dela(total) {
+  const delar = [];
+  while (total > 0) {
+    const sista = total <= 3;
+    const w = sista ? total : 1 + Math.floor(Math.random() * 3);
+    delar.push(w);
+    total -= w;
+  }
+  return delar;
+}
+
+function nyRunda(i, tyst) {
+  G.runda = i;
+  G.mode = MODES[i];
+  G.vanster = []; G.hoger = [];
+  G.gissat = null; G.gissRatt = null;
+  G.klar = false; G.jamnT = 0; G.over = 0; G.hint = false;
+  G.wrongT = 0; G.till = 0; G.tungSagd = -9;
+  G.ang = 0;
+
+  if (G.mode === 'balans') {
+    // Välj lösningen först: en kombination på 3–6 som Kotten har i sin skål, så rundan alltid
+    // går att väga upp med det som ligger på backen. Backen får lösningen plus minst en lockande
+    // sak som väger fel.
+    const kombos = [];
+    for (let m = 1; m < 32; m++) {
+      let sum = 0, antal = 0;
+      const items = [];
+      for (let b = 0; b < SORTER.length; b++) {
+        if ((m >> b) & 1) { sum += SAKER[SORTER[b]].vikt; antal++; items.push(SORTER[b]); }
+      }
+      if (sum >= 3 && sum <= 6 && antal <= 3) kombos.push({ sum, items });
+    }
+    const k = kombos[Math.floor(Math.random() * kombos.length)];
+    G.vanster = k.items.slice().sort((a, b) => SAKER[a].vikt - SAKER[b].vikt);
+    const extra = shuffle(SORTER.filter((x) => k.items.indexOf(x) < 0))
+      .slice(0, Math.max(1, 4 - k.items.length));
+    G.tray = shuffle(k.items.concat(extra));
+  } else {
+    const l = 2 + Math.floor(Math.random() * 4);           // 2..5
+    let r;
+    do { r = 1 + Math.floor(Math.random() * 6); } while (Math.abs(r - l) < 1 || Math.abs(r - l) > 2 || r < 1);
+    G.vanster = dela(l).map(viktTillSak);
+    G.hoger = dela(r).map(viktTillSak);
+    G.tray = [];
+  }
+  layout();
+  if (!tyst) speak(G.mode === 'gissa' ? ROST.gissaFraga : ROST.balansFraga, true);
+  G.fragaT = G.t;
+}
+
+function start() {
+  audio(); SND.knapp();
+  G.screen = 'spel';
+  G.stjarnor = 0;
+  nyRunda(0, true);
+  layout();
+  speak(ROST.balansFraga, true);
+}
+
+function klarRunda() {
+  if (G.klar) return;
+  G.klar = true;
+  G.stjarnor = Math.min(ANTAL_RUNDOR, G.stjarnor + 1);
+  SND.jamn();
+  speak(ROST.jamn, true);
+  for (let i = 0; i < 22; i++) {
+    G.conf.push({
+      x: W / 2 + (Math.random() - 0.5) * W * 0.6,
+      y: H * 0.36 + (Math.random() - 0.5) * H * 0.25,
+      vx: (Math.random() - 0.5) * 140, vy: -Math.random() * 170 - 40,
+      a: Math.random() * 6.28, va: (Math.random() - 0.5) * 10,
+      s: 6 + Math.random() * 7, liv: 1.5,
+      col: ['#f7c948', '#ef8064', '#7bcbb6', '#fdfbef'][i % 4]
+    });
+  }
+  G.till = G.t + 2.3;
+}
+
+function nästaRunda() {
+  const n = G.runda + 1;
+  if (n >= ANTAL_RUNDOR) {
+    G.screen = 'fest';
+    G.klar = false;
+    G.tray = shuffle(SORTER).slice(0, 4);
+    G.vanster = []; G.hoger = [];
+    G.ang = 0;
+    layout();
+    SND.win();
+    speak(ROST.fest, true);
+    setTimeout(() => speak(ROST.fri), 2800);
+    return;
+  }
+  G.screen = 'spel';
+  nyRunda(n, false);
+}
+
+function laggTill(kind, side) {
+  if (G.screen !== 'spel' && G.screen !== 'fest') return;
+  side = side || 'h';
+  if (G.screen === 'spel' && G.mode === 'gissa') { speak(ROST.last, true); SND.over(); return; }
+  if (G.screen === 'spel' && side === 'v') { speak(ROST.last, true); SND.over(); return; }
+  const arr = side === 'v' ? G.vanster : G.hoger;
+  if (arr.length >= 10) return;
+  arr.push(kind);
+  SND.lagg();
+  speak(SAKER[kind].namn.toLowerCase());
+
+  if (G.screen === 'spel' && G.mode === 'balans') {
+    const wl = vikt(G.vanster), wr = vikt(G.hoger);
+    if (wr > wl) {
+      G.over++;
+      G.wrongT = 1.1;
+      SND.over();
+      if (G.t - G.tungSagd > 3.2) { G.tungSagd = G.t; speak(ROST.tungt); }
+      if (G.over >= 2) G.hint = true;
+    }
+  }
+}
+
+function taBort(side, idx) {
+  if (G.screen !== 'spel' && G.screen !== 'fest') return;
+  if (G.screen === 'spel' && (G.mode === 'gissa' || side === 'v')) return;
+  const arr = side === 'v' ? G.vanster : G.hoger;
+  if (idx < 0 || idx >= arr.length) return;
+  arr.splice(idx, 1);
+  SND.plock();
+}
+
+function gissa(side) {
+  if (G.screen !== 'spel' || G.mode !== 'gissa' || G.gissat) return;
+  const wl = vikt(G.vanster), wr = vikt(G.hoger);
+  G.gissat = side;
+  G.gissRatt = (wl > wr && side === 'v') || (wr > wl && side === 'h');
+  G.stjarnor = Math.min(ANTAL_RUNDOR, G.stjarnor + 1);
+  SND.giss();
+  G.till = G.t + 3.0;
+  setTimeout(() => {
+    if (G.screen !== 'spel' || !G.gissat) return;
+    speak(G.gissRatt ? ROST.ratt : ROST.tank, true);
+    setTimeout(() => {
+      if (G.screen !== 'spel' || !G.gissat) return;
+      speak(wl > wr ? ROST.vansterMest : ROST.hogerMest, true);
+    }, 1250);
+  }, 950);
+}
+
+function update(dt) {
+  G.t += dt;
+  if (G.wrongT > 0) G.wrongT = Math.max(0, G.wrongT - dt);
+
+  // bommen följer vikten
+  let mal = 0;
+  const wl = vikt(G.vanster), wr = vikt(G.hoger);
+  if (G.mode === 'gissa' && !G.gissat && G.screen === 'spel') mal = 0;
+  else mal = clamp((wl - wr) * 0.115, -0.30, 0.30);
+  G.ang += (mal - G.ang) * Math.min(1, dt * 7);
+  if (Math.abs(mal) < 0.0005 && !G.drag) G.ang = Math.sin(G.t * 1.1) * 0.012;
+  G.ang = clamp(G.ang, -0.32, 0.32);
+
+  if (G.screen === 'spel' && G.mode === 'balans' && !G.klar) {
+    if (wr > 0 && wl === wr) {
+      G.jamnT += dt;
+      if (G.jamnT > 0.45) klarRunda();
+    } else G.jamnT = 0;
+    if (G.t - G.fragaT > 20) G.hint = true;   // står det still: visa de lätta sakerna
+  }
+
+  if (G.till && G.t > G.till) {
+    G.till = 0;
+    if (G.screen === 'spel') nästaRunda();
+  }
+
+  for (let i = G.conf.length - 1; i >= 0; i--) {
+    const c = G.conf[i];
+    c.x += c.vx * dt; c.y += c.vy * dt; c.vy += 320 * dt;
+    c.a += c.va * dt; c.liv -= dt;
+    if (c.liv <= 0) G.conf.splice(i, 1);
+  }
+}
+
+/* ---------------- pek ---------------- */
+function hit(x, y) {
+  for (let i = G.hits.length - 1; i >= 0; i--) {
+    const h = G.hits[i];
+    if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h;
+  }
+  return null;
+}
+
+function overSkal(x, y, side) {
+  const p = panGeom(side);
+  return Math.abs(x - p.cx) < p.w * 0.78 && y > p.rimY - p.h * 1.4 && y < p.rimY + p.h * 1.2;
+}
+
+function onDown(x, y) {
+  audio();
+  const h = hit(x, y);
+  if (!h) return;
+  if (h.kind === 'knapp') {
+    SND.knapp();
+    if (h.id === 'start') start();
+    else if (h.id === 'igen') {
+      G.screen = 'intro'; G.stjarnor = 0; G.vanster = []; G.hoger = []; G.tray = [];
+      G.klar = false; G.gissat = null; G.till = 0; G.ang = 0;
+      layout();
+      speak(ROST.intro, true);
+    }
+    return;
+  }
+  if (h.kind === 'skal') { gissa(h.side); return; }
+  if (h.kind === 'sak') { taBort(h.side, h.idx); return; }
+  if (h.kind === 'kort') {
+    G.drag = { i: h.i, x: x, y: y, sx: x, sy: y, moved: false };
+    SND.lyft();
+  }
+}
+
+function onMove(x, y) {
+  const d = G.drag;
+  if (!d) return;
+  d.x = x; d.y = y;
+  if (Math.abs(x - d.sx) + Math.abs(y - d.sy) > 10) d.moved = true;
+}
+
+function onUp(x, y) {
+  const d = G.drag;
+  if (!d) return;
+  G.drag = null;
+  const kind = G.tray[d.i];
+  if (!kind) return;
+  if (!d.moved) { laggTill(kind, 'h'); return; }
+  if (overSkal(x, y, 'h')) laggTill(kind, 'h');
+  else if (overSkal(x, y, 'v')) laggTill(kind, 'v');
+}
+
+cv.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  const r = cv.getBoundingClientRect();
+  onDown(e.clientX - r.left, e.clientY - r.top);
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!G.drag) return;
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  onMove(e.clientX - r.left, e.clientY - r.top);
+});
+cv.addEventListener('pointerup', (e) => {
+  const r = cv.getBoundingClientRect();
+  onUp(e.clientX - r.left, e.clientY - r.top);
+});
+cv.addEventListener('pointercancel', (e) => {
+  const r = cv.getBoundingClientRect();
+  onUp(e.clientX - r.left, e.clientY - r.top);
+});
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+
+/* ---------------- loop ---------------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  try {
+    update(dt);
+    if (W !== window.innerWidth || H !== window.innerHeight) resize();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    G.hits = [];
+    drawBakgrund();
+    if (G.screen === 'intro') drawIntro();
+    else if (G.screen === 'spel') drawSpel();
+    else drawFest();
+    for (const c of G.conf) {
+      ctx.save();
+      ctx.translate(c.x, c.y); ctx.rotate(c.a);
+      ctx.globalAlpha = Math.min(1, c.liv);
+      ctx.fillStyle = c.col;
+      ctx.fillRect(-c.s / 2, -c.s / 2, c.s, c.s * 0.6);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  } catch (e) {
+    window.__errs.push(e.message);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- start ---------------- */
+resize();
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+// provläge för granskning: ?prov=2 (runda 3) eller ?prov=fest — bara för skärmbilder
+(function () {
+  const m = /[?&]prov=([a-z0-9]+)/i.exec(location.search || '');
+  if (!m) return;
+  const v = m[1];
+  if (v === 'fest') {
+    G.screen = 'fest'; G.stjarnor = ANTAL_RUNDOR;
+    G.vanster = ['apple', 'kotte']; G.hoger = ['pinne', 'bar', 'apple'];
+    G.tray = ['sten', 'apple', 'bar', 'kotte'];
+    layout();
+  } else if (/^[0-5]$/.test(v)) {
+    G.screen = 'spel'; G.stjarnor = +v;
+    nyRunda(+v, true);
+  }
+})();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+requestAnimationFrame(frame);
+
+/* ---------------- testkrok ---------------- */
+window.__bv = {
+  state() {
+    return {
+      screen: G.screen, runda: G.runda, mode: G.mode,
+      vanster: G.vanster.slice(), hoger: G.hoger.slice(),
+      wl: vikt(G.vanster), wr: vikt(G.hoger),
+      ang: +G.ang.toFixed(3), stjarnor: G.stjarnor, klar: G.klar,
+      gissat: G.gissat, ratt: G.gissRatt, tray: G.tray.slice(),
+      hits: G.hits.map(h => h.id), errs: window.__errs.slice(), size: [W, H]
+    };
+  },
+  start() { start(); return this.state(); },
+  lagg(kind, side) { laggTill(kind, side || 'h'); return this.state(); },
+  taBort(side, idx) { taBort(side, idx); return this.state(); },
+  gissa(side) { gissa(side); return this.state(); },
+  spola(sek) { G.t += sek; if (G.till) G.till = Math.min(G.till, G.t - 0.01); return this.state(); },
+  nästa() { nästaRunda(); return this.state(); },
+  fest() {
+    G.screen = 'fest'; G.klar = false;
+    G.vanster = ['apple', 'kotte']; G.hoger = ['pinne', 'bar', 'apple'];
+    G.tray = shuffle(SORTER).slice(0, 4); G.ang = 0; layout(); return this.state();
+  },
+  tap(x, y) { onDown(x, y); onUp(x, y); return this.state(); }
+};
