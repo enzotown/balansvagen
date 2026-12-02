@@ -1113,7 +1113,8 @@ window.__bv = {
       wl: vikt(G.vanster), wr: vikt(G.hoger),
       ang: +G.ang.toFixed(3), stjarnor: G.stjarnor, klar: G.klar,
       gissat: G.gissat, ratt: G.gissRatt, tray: G.tray.slice(),
-      hits: G.hits.map(h => h.id), errs: window.__errs.slice(), size: [W, H]
+      hits: G.hits.map(h => h.id),
+      punkter: G.hits.map(h => ({ id: h.id, x: Math.round(h.cx != null ? h.cx : h.x + h.w / 2), y: Math.round(h.cy != null ? h.cy : h.y + h.h / 2) })), errs: window.__errs.slice(), size: [W, H]
     };
   },
   start() { start(); return this.state(); },
