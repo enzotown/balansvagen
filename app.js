@@ -278,9 +278,11 @@ function drawGren() {
 /* ---------------- vågen ---------------- */
 function beamEnds() {
   const c = Math.cos(G.ang), s = Math.sin(G.ang);
+  // måste följa canvas-rotationen i drawVag (rotate(+ang) vrider medurs,
+  // så den vänstra änden hamnar OVANFÖR pivoten när ang är positiv)
   return {
-    lx: L.px - c * L.half, ly: L.py + s * L.half,
-    rx: L.px + c * L.half, ry: L.py - s * L.half
+    lx: L.px - c * L.half, ly: L.py - s * L.half,
+    rx: L.px + c * L.half, ry: L.py + s * L.half
   };
 }
 
@@ -942,7 +944,8 @@ function update(dt) {
   let mal = 0;
   const wl = vikt(G.vanster), wr = vikt(G.hoger);
   if (G.mode === 'gissa' && !G.gissat && G.screen === 'spel') mal = 0;
-  else mal = clamp((wl - wr) * 0.115, -0.30, 0.30);
+  // tyngre höger skål ⇒ positiv vinkel ⇒ höger ände ner (canvas vrider medurs)
+  else mal = clamp((wr - wl) * 0.115, -0.30, 0.30);
   G.ang += (mal - G.ang) * Math.min(1, dt * 7);
   if (Math.abs(mal) < 0.0005 && !G.drag) G.ang = Math.sin(G.t * 1.1) * 0.012;
   G.ang = clamp(G.ang, -0.32, 0.32);
