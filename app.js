@@ -98,7 +98,7 @@ function layout() {
   L.py = H * (L.portrait ? 0.415 : 0.395);
   L.half = clamp(Math.min(W * 0.375, H * 0.30), 92, 330);
   L.str = clamp(H * 0.075, 30, 92);
-  L.bowlW = clamp(L.half * 0.70, 76, 210);
+  L.bowlW = clamp(L.half * 0.76, 78, 220);
   L.bowlH = L.bowlW * 0.56;
 
   // Kotten står på marken till vänster om backen (inte ovanpå korten)
@@ -304,7 +304,7 @@ function drawVag() {
   ctx.translate(L.px, L.py);
   ctx.rotate(G.ang);
   ctx.shadowColor = 'rgba(70,50,30,.22)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 4;
-  const bh = Math.max(9, L.half * 0.075);
+  const bh = Math.max(10, L.half * 0.085);
   rr(-L.half - bh * 0.6, -bh / 2, (L.half + bh * 0.6) * 2, bh, bh / 2);
   const bg = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2);
   bg.addColorStop(0, COL.woodL); bg.addColorStop(0.55, COL.wood); bg.addColorStop(1, COL.woodD);
@@ -369,49 +369,87 @@ function drawPan(side) {
   ctx.lineWidth = Math.max(1.5, w * 0.011);
   ctx.stroke();
 
-  // insidan (mynningen)
+  // insidan (mynningen) – grund, så det inte ser ut som ett hål under sakerna
   ctx.beginPath();
-  ctx.ellipse(cx, rimY, topW * 0.97, h * 0.20, 0, 0, Math.PI * 2);
-  ctx.fillStyle = COL.bowlIn; ctx.fill();
+  ctx.ellipse(cx, rimY, topW * 0.96, h * 0.13, 0, 0, Math.PI * 2);
+  const ig = ctx.createLinearGradient(0, rimY - h * 0.13, 0, rimY + h * 0.13);
+  ig.addColorStop(0, '#8a6a44'); ig.addColorStop(0.55, '#9c7a4e'); ig.addColorStop(1, '#b08a58');
+  ctx.fillStyle = ig; ctx.fill();
+  // skugga i botten där sakerna vilar
+  ctx.beginPath();
+  ctx.ellipse(cx, rimY + h * 0.03, topW * 0.74, h * 0.10, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(90,60,30,.14)'; ctx.fill();
 
-  // sakerna: en hög i skålen, aldrig utanför kanterna
+  // sakerna: en hög som vilar på skålens kant, aldrig utanför kanterna
   const n = arr.length;
   const cols = n <= 3 ? Math.max(1, n) : 3;
   const krymp = n > 6 ? 0.86 : 1;
-  const box = Math.min(w * 0.34, (w * 0.80) / cols) * krymp;
-  const rowH = box * 0.60;
-  const bas = rimY + h * 0.06 - box * 0.30;   // nederraden vilar på kanten, resten staplas uppåt
+  const box = Math.min(w * 0.35, (w * 0.80) / cols) * krymp;
+  const gap = box * 0.16;
+  const radH = box * 0.80;
+  const bas = rimY - h * 0.01;          // nederraden vilar strax ovanför kanten, resten staplas uppåt
   ctx.save();
   ctx.beginPath();
-  ctx.rect(cx - topW * 0.98, rimY - 3.4 * h, topW * 1.96, 3.4 * h + h * 0.28);
+  ctx.rect(cx - topW * 0.99, rimY - 3.6 * h, topW * 1.98, 3.6 * h + h * 0.30);
   ctx.clip();
-  for (let i = 0; i < n; i++) {
-    const rad = Math.floor(i / cols), col = i % cols;
-    const inRow = Math.min(cols, n - rad * cols);
-    const x = cx + (col - (inRow - 1) / 2) * box * 0.86;
-    const y = bas - rad * rowH;
-    const rot = ((i * 37) % 5 - 2) * 0.055;
-    drawSak(arr[i], x, y, sakS(arr[i], box), rot);
-    if (G.screen === 'fest' || (G.screen === 'spel' && side === 'h' && G.mode === 'balans')) {
-      G.hits.push({
-        kind: 'sak', id: 's' + side + i, side: side, idx: i,
-        x: x - box * 0.5, y: y - box * 0.55, w: box, h: box * 1.1, cx: x, cy: y
-      });
+  const rader = Math.ceil(n / cols);
+  for (let r = 0; r < rader; r++) {
+    const från = r * cols, till = Math.min(n, från + cols);
+    const bredder = [];
+    for (let i = från; i < till; i++) bredder.push(sakBredd(arr[i], box));
+    const summa = bredder.reduce((a, b) => a + b, 0) + gap * (bredder.length - 1);
+    let px = cx - summa / 2;
+    for (let i = från; i < till; i++) {
+      const kind = arr[i], bw = bredder[i - från];
+      const s = sakS(kind, box);
+      const f = SAK_FORM[kind] || SAK_FORM.sten;
+      const hh = (s / 100) * f.h;
+      const x = px + bw / 2;
+      const flat = hh < box * 0.5;
+      const y = bas + (flat ? h * 0.05 : 0) - r * radH - hh / 2;
+      const rot = ((i * 37) % 5 - 2) * 0.05;
+      drawSak(kind, x, y, s, rot);
+      if (G.screen === 'fest' || (G.screen === 'spel' && side === 'h' && G.mode === 'balans')) {
+        G.hits.push({
+          kind: 'sak', id: 's' + side + i, side: side, idx: i,
+          x: x - bw * 0.6, y: y - hh * 0.6, w: bw * 1.2, h: hh * 1.2, cx: x, cy: y
+        });
+      }
+      px += bw + gap;
     }
   }
   ctx.restore();
 
+  // skuggan från skålens framkant över sakernas nederkant → de ser ut att ligga i skålen
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, rimY, topW * 0.96, h * 0.13, 0, 0, Math.PI * 2);
+  ctx.clip();
+  const sg = ctx.createLinearGradient(0, rimY - h * 0.16, 0, rimY + h * 0.10);
+  sg.addColorStop(0, 'rgba(70,45,20,0)');
+  sg.addColorStop(0.65, 'rgba(70,45,20,.16)');
+  sg.addColorStop(1, 'rgba(70,45,20,.42)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(cx - topW, rimY - h * 0.16, topW * 2, h * 0.30);
+  ctx.restore();
+
   // framkanten: bara nederkanten av skålen, så sakerna syns ligga i den
   ctx.beginPath();
-  ctx.ellipse(cx, rimY, topW, h * 0.20, 0, 0, Math.PI);
+  ctx.ellipse(cx, rimY, topW, h * 0.15, 0, 0, Math.PI);
   ctx.closePath();
-  const rg = ctx.createLinearGradient(0, rimY, 0, rimY + h * 0.22);
+  const rg = ctx.createLinearGradient(0, rimY, 0, rimY + h * 0.17);
   rg.addColorStop(0, COL.bowlL); rg.addColorStop(1, COL.bowl);
   ctx.fillStyle = rg; ctx.fill();
-  ctx.strokeStyle = 'rgba(90,60,30,.5)';
-  ctx.lineWidth = Math.max(1.4, w * 0.011);
+  // kanten: mörk ring + ljus insida, så skålen får en riktig kant
+  ctx.strokeStyle = 'rgba(90,60,30,.55)';
+  ctx.lineWidth = Math.max(2, w * 0.016);
   ctx.beginPath();
-  ctx.ellipse(cx, rimY, topW, h * 0.20, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, rimY, topW, h * 0.15, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.35)';
+  ctx.lineWidth = Math.max(1, w * 0.008);
+  ctx.beginPath();
+  ctx.ellipse(cx, rimY - h * 0.015, topW * 0.95, h * 0.13, 0, Math.PI * 1.05, Math.PI * 1.95);
   ctx.stroke();
   ctx.restore();
 
@@ -456,12 +494,16 @@ const SAK_FORM = {
   sten: { w: 92, h: 78, storlek: 1.00 },
   apple: { w: 78, h: 86, storlek: 0.90 },
   kotte: { w: 52, h: 82, storlek: 0.84 },
-  pinne: { w: 90, h: 48, storlek: 0.72 },
+  pinne: { w: 90, h: 48, storlek: 0.66 },
   bar: { w: 66, h: 64, storlek: 0.62 }
 };
 function sakS(kind, box) {
   const f = SAK_FORM[kind] || SAK_FORM.sten;
   return 100 * (box * f.storlek) / Math.max(f.w, f.h);
+}
+function sakBredd(kind, box) {
+  const f = SAK_FORM[kind] || SAK_FORM.sten;
+  return (sakS(kind, box) / 100) * f.w;
 }
 
 function drawSak(kind, x, y, s, rot) {
@@ -504,17 +546,30 @@ function drawSak(kind, x, y, s, rot) {
     el(-11 * u, -8 * u, 11 * u, 7.5 * u, 'rgba(255,255,255,.5)');
 
   } else if (kind === 'pinne') {
-    ctx.save(); ctx.rotate(-0.30); ctx.lineCap = 'round';
-    // kvist
-    ctx.strokeStyle = COL.woodD; ctx.lineWidth = 8 * u;
-    ctx.beginPath(); ctx.moveTo(-8 * u, -1 * u); ctx.lineTo(4 * u, -20 * u); ctx.stroke();
-    // stammen: mörk kant, ljus kärna, ljus strimma
-    ctx.strokeStyle = COL.woodD; ctx.lineWidth = 17 * u;
-    ctx.beginPath(); ctx.moveTo(-42 * u, 6 * u); ctx.quadraticCurveTo(0, -6 * u, 42 * u, 0); ctx.stroke();
-    ctx.strokeStyle = COL.wood; ctx.lineWidth = 12 * u;
-    ctx.beginPath(); ctx.moveTo(-42 * u, 6 * u); ctx.quadraticCurveTo(0, -6 * u, 42 * u, 0); ctx.stroke();
-    ctx.strokeStyle = COL.woodL; ctx.lineWidth = 4 * u;
-    ctx.beginPath(); ctx.moveTo(-33 * u, 2 * u); ctx.quadraticCurveTo(-2 * u, -10 * u, 30 * u, -4 * u); ctx.stroke();
+    // kvist: avsmalnande, gråbrun bark, kvist och ett brott i änden
+    ctx.save(); ctx.rotate(-0.26); ctx.lineCap = 'round';
+    // liten kvist
+    ctx.strokeStyle = '#7d5a33'; ctx.lineWidth = 7 * u;
+    ctx.beginPath(); ctx.moveTo(-10 * u, -2 * u); ctx.quadraticCurveTo(-4 * u, -14 * u, 2 * u, -21 * u); ctx.stroke();
+    ctx.strokeStyle = '#a8804c'; ctx.lineWidth = 4 * u;
+    ctx.beginPath(); ctx.moveTo(-10 * u, -2 * u); ctx.quadraticCurveTo(-4 * u, -14 * u, 2 * u, -21 * u); ctx.stroke();
+    // stammen: fylld, avsmalnande form
+    ctx.beginPath();
+    ctx.moveTo(-42 * u, -1 * u);
+    ctx.quadraticCurveTo(-2 * u, -16 * u, 42 * u, -7 * u);
+    ctx.quadraticCurveTo(42 * u, 2 * u, 0, -2 * u);
+    ctx.quadraticCurveTo(-22 * u, 2 * u, -42 * u, 9 * u);
+    ctx.closePath();
+    const pg = ctx.createLinearGradient(0, -16 * u, 0, 10 * u);
+    pg.addColorStop(0, '#c39a63'); pg.addColorStop(0.55, '#a8804c'); pg.addColorStop(1, '#7d5a33');
+    ctx.fillStyle = pg; ctx.fill();
+    ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 2.2 * u; ctx.stroke();
+    // bark: mörka streck och en kvistknopp
+    ctx.strokeStyle = 'rgba(107,74,42,.75)'; ctx.lineWidth = 1.8 * u;
+    ctx.beginPath(); ctx.moveTo(-30 * u, -3 * u); ctx.lineTo(-22 * u, -4 * u); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-12 * u, -7 * u); ctx.lineTo(-4 * u, -8 * u); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(12 * u, -9 * u); ctx.lineTo(20 * u, -10 * u); ctx.stroke();
+    el(28 * u, -8 * u, 3.4 * u, 2.6 * u, '#6b4a2a');
     ctx.restore();
 
   } else if (kind === 'bar') {
