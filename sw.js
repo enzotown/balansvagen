@@ -1,4 +1,4 @@
-const CACHE = 'kotten-balansvagen-v9';
+const CACHE = 'kotten-balansvagen-v10';
 const ASSETS = ["sma-ljud.js", "app.js", "index.html", "kotten.js", "larare.html", "manifest.webmanifest", "icon-180.png", "icon-512.png", "ljud/lines.js", "ljud/rosten.js"];
 self.addEventListener('install', (e) => {
   /* cache: 'reload' – never fill a new version from the browser's HTTP cache */
