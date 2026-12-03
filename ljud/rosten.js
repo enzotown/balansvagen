@@ -15,10 +15,11 @@
  *  - låses alla röster upp med ett tystlit tryck på sidan första gången,
  *  - säger appen sin mening direkt i klickhanteraren (se app.js).
  *
- * Kö: en mening som appen startar själv (en timer, nästa steg i spelet) medan
- * en annan spelas väntar tills den är slut – så klipps ingen mening av.
- * Den första meningen som sägs inifrån ett tryck tar över direkt och tömmer
- * kön, liksom __rostStopp().
+ * Kö: ingen mening klipps någonsin av. Sägs något medan en mening spelas
+ * väntar det tills den är slut; ett tryck medan något spelas blir näst på tur.
+ * Högst 2 meningar väntar (den äldsta som väntar faller bort) och samma text
+ * köas aldrig två gånger i rad. __rostStopp() (barnet lämnar en skärm, en
+ * stopp-knapp) stoppar fortfarande och tömmer kön.
  *
  * Upplåsningen vid första trycket spelar varje fil ljudlöst (muted – iPad och
  * iPhone bryr sig inte om volume) och rör aldrig en fil som ska höras.
@@ -27,6 +28,7 @@
   var ROST = (window.__ROST = window.__ROST || {});
   var pool = {};
   var inne = null;
+  var inneText = null;   /* texten som hörs just nu */
   var serie = 0;
   var misslyckad = null;   /* mening som nekades före första trycket */
   var dbg = [];
@@ -56,6 +58,7 @@
       try { inne.currentTime = 0; } catch (e) {}
       inne = null;
     }
+    inneText = null;
   }
   window.__rostStopp = function () { ko = []; serie++; stopp(); };   /* serie++: inget nytt försök efter stopp */
 
@@ -112,10 +115,23 @@
 
   window.__rost = function (text, nu) {
     if (!text || !kolla(text)) return false;
+    text = String(text);
     var e = franTryck();
-    /* barnets tryck tar över direkt; en andra mening från samma tryck får vänta */
-    if (e && e !== tryckNu) { tryckNu = e; ko = []; return starta(text); }
-    if (spelar() || ko.length) { ko.push(String(text)); vakta(); return true; }
+    if (e && e !== tryckNu) {
+      tryckNu = e;
+      /* barnets tryck: inget spelas -> direkt (Safari kräver det inifrån trycket) */
+      if (!spelar()) { ko = []; return starta(text); }
+      /* något spelas: låt det tala klart, det senaste trycket väntar näst på tur */
+      ko = (inneText === text) ? [] : [text];
+      vakta();
+      return true;
+    }
+    if (spelar() || ko.length) {
+      var sista = ko.length ? ko[ko.length - 1] : inneText;
+      if (sista !== text) { ko.push(text); if (ko.length > 2) ko.shift(); }
+      vakta();
+      return true;
+    }
     return starta(text);
   };
 
@@ -128,6 +144,7 @@
     log('spela ' + id + ' serie=' + (serie + 1) + ' inne=' + (inne ? (inne.getAttribute('data-fil') || '?') : 'null') + ' pausad=' + (inne ? inne.paused : '-'));
     if (inne && inne !== a) stopp();
     inne = a;
+    inneText = String(text);
     try { a.currentTime = 0; } catch (e) {}
     a.muted = false;
     a.volume = 1;
@@ -142,7 +159,9 @@
     for (var i = 0; i < texter.length; i++) {
       if (!kolla(texter[i])) return false;
     }
+    /* meningarna är en replik: håll ihop dem, men låt högst 2 andra repliker vänta före */
     var forsta = window.__rost(texter[0]);
+    if (ko.length > 2) ko = ko.slice(-2);
     for (var j = 1; j < texter.length; j++) ko.push(String(texter[j]));
     vakta();
     return forsta;
