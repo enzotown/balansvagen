@@ -10,6 +10,10 @@
 'use strict';
 
 const cv = document.getElementById('c');
+// Skolappar's snippet (class mode): a round is one weighing. round_done sends, for a balance
+// round, the share of the things laid that did not make the pan too heavy; for a guess, 100 or 0
+const report = (name, value) => window.skolappar?.event(name, value);
+let rondLagda = 0;
 const ctx = cv.getContext('2d');
 
 const COL = {
@@ -805,6 +809,8 @@ function nyRunda(i, tyst) {
   G.klar = false; G.jamnT = 0; G.over = 0; G.hint = false;
   G.wrongT = 0; G.till = 0; G.tungSagd = -9;
   G.ang = 0;
+  rondLagda = 0;
+  report('round_start');
 
   if (G.mode === 'balans') {
     // Välj lösningen först: en kombination på 3–6 som Kotten har i sin skål, så rundan alltid
@@ -849,6 +855,7 @@ function start() {
 function klarRunda() {
   if (G.klar) return;
   G.klar = true;
+  report('round_done', rondLagda ? Math.round(100 * Math.max(0, rondLagda - G.over) / rondLagda) : 100);
   G.stjarnor = Math.min(ANTAL_RUNDOR, G.stjarnor + 1);
   SND.jamn();
   speak(ROST.jamn, true);
@@ -898,8 +905,10 @@ function laggTill(kind, side) {
 
   if (G.screen === 'spel' && G.mode === 'balans') {
     const wl = vikt(G.vanster), wr = vikt(G.hoger);
+    rondLagda++;
     if (wr > wl) {
       G.over++;
+      report('hint');
       G.wrongT = 1.1;
       SND.over();
       if (G.t - G.tungSagd > 3.2) { G.tungSagd = G.t; speak(ROST.tungt); }
@@ -923,6 +932,7 @@ function gissa(side) {
   const wl = vikt(G.vanster), wr = vikt(G.hoger);
   G.gissat = side;
   G.gissRatt = (wl > wr && side === 'v') || (wr > wl && side === 'h');
+  report('round_done', G.gissRatt ? 100 : 0);
   G.stjarnor = Math.min(ANTAL_RUNDOR, G.stjarnor + 1);
   SND.giss();
   G.till = G.t + 4.4;   // rösten hinner säga både "rätt" och vilken skål som vägde mest
@@ -955,7 +965,7 @@ function update(dt) {
       G.jamnT += dt;
       if (G.jamnT > 0.45) klarRunda();
     } else G.jamnT = 0;
-    if (G.t - G.fragaT > 20) G.hint = true;   // står det still: visa de lätta sakerna
+    if (G.t - G.fragaT > 20 && !G.hint) { G.hint = true; report('hint'); }   // står det still: visa de lätta sakerna
   }
 
   if (G.till && G.t > G.till) {
